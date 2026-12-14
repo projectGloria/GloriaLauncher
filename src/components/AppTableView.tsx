@@ -4,6 +4,7 @@ import type {
   GloriaAppEntry,
   InstalledAppRecord,
   DownloadProgressPayload,
+  PendingInstallState,
 } from "../types/app";
 import { AppBadgeIcon } from "./AppBadgeIcon";
 import { formatReadableDate } from "../services/githubService";
@@ -19,6 +20,7 @@ interface AppTableViewProps {
   installedMap: Record<string, InstalledAppRecord>;
   activeAppId: string | null;
   downloadingMap: Record<string, DownloadProgressPayload>;
+  pendingInstallMap: Record<string, PendingInstallState>;
   isSyncing?: boolean;
   /** True when the catalog itself is empty (not just filtered out). */
   isCatalogEmpty?: boolean;
@@ -38,6 +40,7 @@ export const AppTableView: React.FC<AppTableViewProps> = ({
   installedMap,
   activeAppId,
   downloadingMap,
+  pendingInstallMap,
   isSyncing,
   isCatalogEmpty,
   sortBy,
@@ -105,6 +108,8 @@ export const AppTableView: React.FC<AppTableViewProps> = ({
           const installedRecord = installedMap[app.id];
           const isSelected = activeAppId === app.id;
           const progress = downloadingMap[app.id];
+          const pending = pendingInstallMap[app.id];
+          const isBusy = Boolean(progress || pending);
           const displayVersion = (
             installedRecord?.version ||
             app.releaseTag ||
@@ -116,6 +121,8 @@ export const AppTableView: React.FC<AppTableViewProps> = ({
           let primaryLabel = t("app.install");
           if (progress && !updateVersion) {
             primaryLabel = `${Math.round(progress.percent)}%`;
+          } else if (pending && !isInstalled) {
+            primaryLabel = t("app.installing");
           } else if (isInstalled) {
             primaryLabel = t("app.open");
           }
@@ -229,29 +236,35 @@ export const AppTableView: React.FC<AppTableViewProps> = ({
                 {isInstalled && updateVersion && (
                   <button
                     type="button"
-                    disabled={Boolean(progress)}
+                    disabled={isBusy}
                     onClick={(e) => {
                       e.stopPropagation();
                       onUpdate(app);
                     }}
                     title={t("app.updateTooltip", { current: installedRecord?.version, latest: updateVersion })}
-                    className="w-20 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10px] font-bold tracking-[0.16em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="min-w-20 px-2.5 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10px] font-bold tracking-[0.14em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {progress ? <Loader2 size={12} className="animate-spin" /> : <ArrowUpCircle size={12} />}
-                    <span>{progress ? `${Math.round(progress.percent)}%` : t("app.update")}</span>
+                    {isBusy ? <Loader2 size={12} className="animate-spin" /> : <ArrowUpCircle size={12} />}
+                    <span>
+                      {progress
+                        ? `${Math.round(progress.percent)}%`
+                        : pending
+                        ? t("app.updating")
+                        : t("app.update")}
+                    </span>
                   </button>
                 )}
                 {!isInstalled && (
                   <button
                     type="button"
-                    disabled={Boolean(progress)}
+                    disabled={isBusy}
                     onClick={(e) => {
                       e.stopPropagation();
                       onPrimaryAction(app, false);
                     }}
-                    className="w-28 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10px] font-bold tracking-[0.16em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="min-w-28 px-2.5 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10px] font-bold tracking-[0.14em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {progress && <Loader2 size={12} className="animate-spin" />}
+                    {isBusy && <Loader2 size={12} className="animate-spin" />}
                     <span>{primaryLabel}</span>
                   </button>
                 )}

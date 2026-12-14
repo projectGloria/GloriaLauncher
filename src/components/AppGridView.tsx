@@ -4,6 +4,7 @@ import type {
   GloriaAppEntry,
   InstalledAppRecord,
   DownloadProgressPayload,
+  PendingInstallState,
 } from "../types/app";
 import { AppBadgeIcon } from "./AppBadgeIcon";
 import { formatReadableDate } from "../services/githubService";
@@ -18,6 +19,7 @@ interface AppGridViewProps {
   installedMap: Record<string, InstalledAppRecord>;
   activeAppId: string | null;
   downloadingMap: Record<string, DownloadProgressPayload>;
+  pendingInstallMap: Record<string, PendingInstallState>;
   isSyncing?: boolean;
   /** True when the catalog itself is empty (not just filtered out). */
   isCatalogEmpty?: boolean;
@@ -35,6 +37,7 @@ export const AppGridView: React.FC<AppGridViewProps> = ({
   installedMap,
   activeAppId,
   downloadingMap,
+  pendingInstallMap,
   isSyncing,
   isCatalogEmpty,
   onSelectApp,
@@ -50,6 +53,8 @@ export const AppGridView: React.FC<AppGridViewProps> = ({
     const installedRecord = installedMap[app.id];
     const isSelected = activeAppId === app.id;
     const progress = downloadingMap[app.id];
+    const pending = pendingInstallMap[app.id];
+    const isBusy = Boolean(progress || pending);
     const displayVersion =
       installedRecord?.version || app.releaseTag || app.version;
 
@@ -59,6 +64,8 @@ export const AppGridView: React.FC<AppGridViewProps> = ({
     let primaryLabel = t("app.install");
     if (progress && !updateVersion) {
       primaryLabel = `${Math.round(progress.percent)}%`;
+    } else if (pending && !isInstalledSection) {
+      primaryLabel = t("app.installing");
     } else if (isInstalledSection) {
       primaryLabel = t("app.open");
     }
@@ -123,7 +130,7 @@ export const AppGridView: React.FC<AppGridViewProps> = ({
                   e.stopPropagation();
                   openExternalUrl(app.repoUrl);
                 }}
-                className="flex items-center gap-1 font-mono-code text-[10px] tracking-[0.14em] text-[#8a8a96] hover:text-white uppercase transition-colors cursor-pointer shrink-0"
+                className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto flex items-center gap-1 font-mono-code text-[10px] tracking-[0.14em] text-[#8a8a96] hover:text-white uppercase transition-all duration-150 cursor-pointer shrink-0"
               >
                 <span lang="en">{t("app.github")}</span>
                 <ArrowUpRight size={11} />
@@ -225,29 +232,35 @@ export const AppGridView: React.FC<AppGridViewProps> = ({
           {isInstalledSection && updateVersion && (
             <button
               type="button"
-              disabled={Boolean(progress)}
+              disabled={isBusy}
               onClick={(e) => {
                 e.stopPropagation();
                 onUpdate(app);
               }}
               title={t("app.updateTooltip", { current: installedRecord?.version, latest: updateVersion })}
-              className="flex-1 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10.5px] font-bold tracking-[0.16em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+              className="flex-1 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10.5px] font-bold tracking-[0.16em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {progress ? <Loader2 size={12} className="animate-spin" /> : <ArrowUpCircle size={12} />}
-              <span>{progress ? `${Math.round(progress.percent)}%` : t("app.update")}</span>
+              {isBusy ? <Loader2 size={12} className="animate-spin" /> : <ArrowUpCircle size={12} />}
+              <span>
+                {progress
+                  ? `${Math.round(progress.percent)}%`
+                  : pending
+                  ? t("app.updating")
+                  : t("app.update")}
+              </span>
             </button>
           )}
           {!isInstalledSection && (
             <button
               type="button"
-              disabled={Boolean(progress)}
+              disabled={isBusy}
               onClick={(e) => {
                 e.stopPropagation();
                 onPrimaryAction(app, false);
               }}
-              className="flex-1 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10.5px] font-bold tracking-[0.16em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+              className="flex-1 h-8 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10.5px] font-bold tracking-[0.16em] uppercase transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {progress && <Loader2 size={12} className="animate-spin" />}
+              {isBusy && <Loader2 size={12} className="animate-spin" />}
               <span>{primaryLabel}</span>
             </button>
           )}

@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import type {
   AppCategory,
+  AppUpdateNotification,
   DownloadProgressPayload,
   GloriaAppEntry,
   InstalledAppRecord,
+  PendingInstallState,
   ReleaseAssetInfo,
 } from "./types/app";
 import {
@@ -19,8 +21,10 @@ import {
   isTauriDesktop,
   launchDesktopApp,
   openExternalUrl,
+  sendNativeNotification,
   uninstallDesktopApp,
 } from "./services/platformService";
+import { compareVersions, getAvailableUpdate } from "./services/updateService";
 import { Titlebar, type ActivePageMode } from "./components/Titlebar";
 import {
   Toolbar,
@@ -35,14 +39,21 @@ import { FooterBar } from "./components/FooterBar";
 import { SettingsModal } from "./components/SettingsModal";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { ScanningSplash, type ScanPhase } from "./components/ScanningSplash";
+import { TypeSearchOverlay } from "./components/TypeSearchOverlay";
+import { WelcomeTour } from "./components/WelcomeTour";
 import { useTranslation } from "react-i18next";
 import { localizeApp } from "./i18n";
 import { useIconPalettes } from "./services/iconColorService";
 
 const GH_TOKEN_STORAGE_KEY = "gloria_launcher_gh_token";
 const RUN_IN_TRAY_STORAGE_KEY = "gloria_launcher_run_in_tray";
+const REMOVE_INSTALLERS_STORAGE_KEY = "gloria_launcher_remove_installers";
+const TOUR_COMPLETED_STORAGE_KEY = "gloria_launcher_tour_completed_v1";
+const NOTIFIED_UPDATES_STORAGE_KEY = "gloria_launcher_notified_updates_v1";
 const SPLASH_MIN_MS = 900;
+const SPLASH_CACHED_MIN_MS = 450;
 const SPLASH_MAX_MS = 15000;
+const TYPE_HUD_HIDE_MS = 1400;
 const INSTALLED_POLL_MS = 5000;
 const FAST_POLL_INTERVAL_MS = 1500;
 const FAST_POLL_DURATION_MS = 60_000;
@@ -82,7 +93,7 @@ export const App: React.FC = () => {
   >({});
   const [activeMode, setActiveMode] = useState<ActivePageMode>("launcher");
   const [viewMode, setViewMode] = useState<LauncherViewMode>("grid");
-  const [sortBy, setSortBy] = useState<SortOption>("name-asc");
+  const [sortBy, setSortBy] = useState<SortOption>("updated-desc");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<AppCategory | "ALL">(
     "ALL"
@@ -92,6 +103,9 @@ export const App: React.FC = () => {
   const [downloadingMap, setDownloadingMap] = useState<
     Record<string, DownloadProgressPayload>
   >({});
+  const [pendingInstallMap, setPendingInstallMap] = useState<
+    Record<string, PendingInstallState>
+  >({});
   const [checkedAt, setCheckedAt] = useState<Date>(() => {
     return getCachedSyncedApps()?.checkedAt || new Date();
   });
@@ -99,6 +113,10 @@ export const App: React.FC = () => {
   const [scanPhase, setScanPhase] = useState<ScanPhase>("catalog");
   const [splashMounted, setSplashMounted] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
+  const [notifications, setNotifications] = useState<AppUpdateNotification[]>([]);
+  const [typeHudVisible, setTypeHudVisible] = useState<boolean>(false);
+  const [typeHudPulse, setTypeHudPulse] = useState<number>(0);
   const [githubToken, setGithubToken] = useState<string>(() => {
     try {
       return localStorage.getItem(GH_TOKEN_STORAGE_KEY) || "";
@@ -110,6 +128,14 @@ export const App: React.FC = () => {
   const [runInTray, setRunInTray] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(RUN_IN_TRAY_STORAGE_KEY);
+      return saved === null ? true : saved === "1";
+    } catch {
+      return true;
+    }
+  });
+  const [removeInstallers, setRemoveInstallers] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(REMOVE_INSTALLERS_STORAGE_KEY);
       return saved === null ? true : saved === "1";
     } catch {
       return true;
@@ -150,11 +176,23 @@ export const App: React.FC = () => {
 
   const catalogAppsRef = useRef<GloriaAppEntry[]>(catalogApps);
   catalogAppsRef.current = catalogApps;
+  const drawerAppRef = useRef<GloriaAppEntry | null>(drawerApp);
+  drawerAppRef.current = drawerApp;
   const lastCatalogSyncRef = useRef<number>(0);
   const lastInstalledScanRef = useRef<number>(0);
   const fastPollTimerRef = useRef<number | undefined>(undefined);
   const fastPollStopRef = useRef<number | undefined>(undefined);
   const bgCatalogSyncingRef = useRef<boolean>(false);
+  const typeHudTimerRef = useRef<number | undefined>(undefined);
+  const notifiedUpdatesRef = useRef<Record<string, string>>((() => {
+    try {
+      const raw = localStorage.getItem(NOTIFIED_UPDATES_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  })());
+  const tourCheckedRef = useRef<boolean>(false);
 
   const rescanInstalled = useCallback(async () => {
     if (!isDesktop) return;
@@ -220,19 +258,41 @@ export const App: React.FC = () => {
     [githubToken]
   );
 
-  // The cached catalog is already on screen from the initial state; always
-  // re-check on launch so newly published apps show up right away.
-  // The first scan runs behind the "Scanning" splash. It stays up for at least
-  // a moment so it doesn't flash, and never longer than SPLASH_MAX_MS.
+  // Smart stale-while-revalidate startup:
+  // If we already have a cached catalog, detect installed apps right away and
+  // dismiss the splash quickly while refreshing the catalog in the background.
+  // Only block the splash on network sync when starting with an empty cache.
   useEffect(() => {
     const started = Date.now();
     let hideTimer: number | undefined;
+    const cached = getCachedSyncedApps();
+    const hasCachedApps = Boolean(cached && cached.apps.length > 0);
+    const minMs = hasCachedApps ? SPLASH_CACHED_MIN_MS : SPLASH_MIN_MS;
+
     const finish = () => {
-      const wait = Math.max(0, SPLASH_MIN_MS - (Date.now() - started));
+      const wait = Math.max(0, minMs - (Date.now() - started));
       hideTimer = window.setTimeout(() => setScanPhase("done"), wait);
     };
     const cap = window.setTimeout(() => setScanPhase("done"), SPLASH_MAX_MS);
-    loadData(true).finally(finish);
+
+    if (hasCachedApps && cached) {
+      setScanPhase("installed");
+      getInstalledAppsMap(cached.apps)
+        .then((instMap) => {
+          lastInstalledScanRef.current = Date.now();
+          setInstalledMap((prev) =>
+            installedMapsEqual(prev, instMap) ? prev : instMap
+          );
+        })
+        .finally(() => {
+          setIsSyncing(false);
+          finish();
+          void loadData(true, true);
+        });
+    } else {
+      loadData(true).finally(finish);
+    }
+
     return () => {
       window.clearTimeout(cap);
       window.clearTimeout(hideTimer);
@@ -242,9 +302,32 @@ export const App: React.FC = () => {
   // Keep the splash mounted while it fades out.
   useEffect(() => {
     if (scanPhase !== "done") return;
-    const t = window.setTimeout(() => setSplashMounted(false), 320);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setSplashMounted(false), 320);
+    return () => window.clearTimeout(timer);
   }, [scanPhase]);
+
+  // Show the Welcome Tour once on first launch after the splash finishes.
+  useEffect(() => {
+    if (splashMounted || tourCheckedRef.current) return;
+    tourCheckedRef.current = true;
+    try {
+      if (localStorage.getItem(TOUR_COMPLETED_STORAGE_KEY) !== "1") {
+        const timer = window.setTimeout(() => setTourOpen(true), 240);
+        return () => window.clearTimeout(timer);
+      }
+    } catch {
+      // Ignore storage issues
+    }
+  }, [splashMounted]);
+
+  const handleCompleteTour = useCallback(() => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem(TOUR_COMPLETED_STORAGE_KEY, "1");
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   // Apply the tray setting on launch, and again when it or the language changes
   // so the tray menu stays translated.
@@ -262,15 +345,38 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleRemoveInstallersChange = (enabled: boolean) => {
+    setRemoveInstallers(enabled);
+    try {
+      localStorage.setItem(REMOVE_INSTALLERS_STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      // Ignore
+    }
+  };
+
   // Keep installed status, versions, and uninstallation status live:
   // 1) Poll Windows installed apps every few seconds while visible.
   // 2) Re-check immediately on window focus, visibility change, or tray restore.
-  // 3) Periodically refresh remote catalog versions in the background on desktop.
+  // 3) Clear stale card selection on minimize/blur/restore so nothing looks stuck.
+  // 4) Periodically refresh remote catalog versions in the background on desktop.
   useEffect(() => {
     if (!isDesktop) return;
 
+    const clearStaleSelection = () => {
+      if (!drawerAppRef.current) {
+        setSelectedAppId(null);
+      }
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    };
+
     const handleWake = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden") {
+        clearStaleSelection();
+        return;
+      }
+      clearStaleSelection();
       const now = Date.now();
       if (now - lastInstalledScanRef.current >= 500) {
         void rescanInstalled();
@@ -291,6 +397,7 @@ export const App: React.FC = () => {
     }, CATALOG_POLL_MS);
 
     window.addEventListener("focus", handleWake);
+    window.addEventListener("blur", clearStaleSelection);
     document.addEventListener("visibilitychange", handleWake);
 
     let unlistenShown: (() => void) | undefined;
@@ -305,37 +412,234 @@ export const App: React.FC = () => {
       window.clearInterval(installedTimer);
       window.clearInterval(catalogTimer);
       window.removeEventListener("focus", handleWake);
+      window.removeEventListener("blur", clearStaleSelection);
       document.removeEventListener("visibilitychange", handleWake);
       unlistenShown?.();
     };
   }, [isDesktop, rescanInstalled, loadData]);
 
-  // Listen to Tauri download progress events when running in Desktop runtime
+  // Listen to Tauri download progress & installer-finished events in Desktop runtime
   useEffect(() => {
     if (!isDesktop) return;
-    let unlistenFn: (() => void) | undefined;
+    let unlistenProgress: (() => void) | undefined;
+    let unlistenFinished: (() => void) | undefined;
 
     import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen<DownloadProgressPayload>("download-progress", (event) => {
-          const payload = event.payload;
-          setDownloadingMap((prev) => ({
-            ...prev,
-            [payload.appId]: payload,
-          }));
-        })
-      )
-      .then((unlisten) => {
-        unlistenFn = unlisten;
+      .then(async ({ listen }) => {
+        unlistenProgress = await listen<DownloadProgressPayload>(
+          "download-progress",
+          (event) => {
+            const payload = event.payload;
+            setDownloadingMap((prev) => ({
+              ...prev,
+              [payload.appId]: payload,
+            }));
+          }
+        );
+        unlistenFinished = await listen<{ appId: string }>(
+          "installer-finished",
+          (event) => {
+            const finishedId = event.payload?.appId;
+            if (!finishedId) return;
+            setPendingInstallMap((prev) => {
+              if (!prev[finishedId]) return prev;
+              const next = { ...prev };
+              delete next[finishedId];
+              return next;
+            });
+            void rescanInstalled();
+            startFastRescanBurst();
+          }
+        );
       })
       .catch(() => {
         // Ignore if not in Tauri context
       });
 
     return () => {
-      if (unlistenFn) unlistenFn();
+      unlistenProgress?.();
+      unlistenFinished?.();
     };
-  }, [isDesktop]);
+  }, [isDesktop, rescanInstalled, startFastRescanBurst]);
+
+  // Unlock pendingInstallMap automatically as soon as the new version is detected
+  useEffect(() => {
+    setPendingInstallMap((prev) => {
+      const ids = Object.keys(prev);
+      if (ids.length === 0) return prev;
+      let changed = false;
+      const next = { ...prev };
+      for (const appId of ids) {
+        const pending = prev[appId];
+        const installed = installedMap[appId];
+        if (!pending || !installed) continue;
+        if (
+          pending.mode === "install" ||
+          compareVersions(installed.version, pending.targetVersion) >= 0
+        ) {
+          delete next[appId];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [installedMap]);
+
+  // Detect newly available app updates and trigger in-app + Windows notifications
+  useEffect(() => {
+    if (!isDesktop || apps.length === 0) return;
+
+    const activeUpdateIds = new Set<string>();
+    const newlyFound: AppUpdateNotification[] = [];
+
+    for (const app of apps) {
+      const installed = installedMap[app.id];
+      if (!installed) continue;
+      const latestVersion = getAvailableUpdate(app, installed);
+      if (!latestVersion) continue;
+
+      activeUpdateIds.add(app.id);
+      if (notifiedUpdatesRef.current[app.id] !== latestVersion) {
+        notifiedUpdatesRef.current[app.id] = latestVersion;
+        newlyFound.push({
+          id: `${app.id}@${latestVersion}`,
+          appId: app.id,
+          appName: app.displayName,
+          iconKey: app.iconKey,
+          accentColor: app.accentColor,
+          currentVersion: installed.version.replace(/^v/i, ""),
+          latestVersion: latestVersion.replace(/^v/i, ""),
+          detectedAt: Date.now(),
+          read: false,
+        });
+      }
+    }
+
+    // Prune resolved notifications & prepend newly discovered ones
+    setNotifications((prev) => {
+      const kept = prev.filter((n) => activeUpdateIds.has(n.appId));
+      if (newlyFound.length === 0) {
+        return kept.length === prev.length ? prev : kept;
+      }
+      const newIds = new Set(newlyFound.map((n) => n.appId));
+      return [...newlyFound, ...kept.filter((n) => !newIds.has(n.appId))];
+    });
+
+    if (newlyFound.length > 0) {
+      try {
+        localStorage.setItem(
+          NOTIFIED_UPDATES_STORAGE_KEY,
+          JSON.stringify(notifiedUpdatesRef.current)
+        );
+      } catch {
+        // Ignore quota errors
+      }
+
+      if (newlyFound.length === 1 && newlyFound[0]) {
+        const item = newlyFound[0];
+        const title = t("notifications.updateAvailableTitle", {
+          name: item.appName,
+        });
+        const body = t("notifications.updateAvailableBody", {
+          latest: item.latestVersion,
+          current: item.currentVersion,
+        });
+        showToast(`${title} · v${item.latestVersion}`);
+        void sendNativeNotification(title, body);
+      } else {
+        const names = newlyFound
+          .slice(0, 3)
+          .map((n) => n.appName)
+          .join(", ");
+        const title = t("notifications.multipleUpdatesTitle", {
+          count: newlyFound.length,
+        });
+        const body = t("notifications.multipleUpdatesBody", { names });
+        showToast(title);
+        void sendNativeNotification(title, body);
+      }
+    }
+  }, [apps, installedMap, isDesktop, showToast, t]);
+
+  // Global type-to-search: typing any printable key filters apps & shows centered HUD
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+
+    const flashHud = () => {
+      setTypeHudVisible(true);
+      setTypeHudPulse((p) => p + 1);
+      window.clearTimeout(typeHudTimerRef.current);
+      typeHudTimerRef.current = window.setTimeout(() => {
+        setTypeHudVisible(false);
+      }, TYPE_HUD_HIDE_MS);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        activeMode !== "launcher" ||
+        settingsOpen ||
+        drawerApp ||
+        tourOpen ||
+        splashMounted
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditable(e.target)) return;
+
+      if (e.key === "Escape") {
+        if (searchQuery) {
+          e.preventDefault();
+          setSearchQuery("");
+          setTypeHudVisible(false);
+          window.clearTimeout(typeHudTimerRef.current);
+        }
+        return;
+      }
+
+      if (e.key === "Backspace") {
+        if (searchQuery) {
+          e.preventDefault();
+          const next = searchQuery.slice(0, -1);
+          setSearchQuery(next);
+          if (next) {
+            flashHud();
+          } else {
+            setTypeHudVisible(false);
+            window.clearTimeout(typeHudTimerRef.current);
+          }
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        if (e.key === " " && !searchQuery) return;
+        e.preventDefault();
+        setSearchQuery((prev) => prev + e.key);
+        flashHud();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [activeMode, settingsOpen, drawerApp, tourOpen, splashMounted, searchQuery]);
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(typeHudTimerRef.current);
+    };
+  }, []);
 
   const handleInstallSpecificAsset = async (
     app: GloriaAppEntry,
@@ -346,6 +650,12 @@ export const App: React.FC = () => {
       await openExternalUrl(asset.browserDownloadUrl);
       return;
     }
+
+    if (downloadingMap[app.id] || pendingInstallMap[app.id]) {
+      return;
+    }
+
+    const isUpdate = Boolean(installedMap[app.id]);
 
     setDownloadingMap((prev) => ({
       ...prev,
@@ -364,6 +674,7 @@ export const App: React.FC = () => {
         version,
         downloadUrl: asset.browserDownloadUrl,
         fileName: asset.name,
+        removeInstaller: removeInstallers,
       });
       if (record) {
         setInstalledMap((prev) => ({
@@ -371,9 +682,28 @@ export const App: React.FC = () => {
           [app.id]: record,
         }));
       }
+      // If an external installer is running asynchronously, lock the button as
+      // "Updating..." / "Installing..." until the installer exits or the new
+      // version is detected so the user cannot accidentally download twice.
+      if (!record || record.source === "system") {
+        setPendingInstallMap((prev) => ({
+          ...prev,
+          [app.id]: {
+            mode: isUpdate ? "update" : "install",
+            targetVersion: version,
+            startedAt: Date.now(),
+          },
+        }));
+      }
       startFastRescanBurst();
       showToast(t("toast.installStarted", { name: app.displayName, version }));
     } catch (err) {
+      setPendingInstallMap((prev) => {
+        if (!prev[app.id]) return prev;
+        const next = { ...prev };
+        delete next[app.id];
+        return next;
+      });
       showToast(
         t("toast.installFailed", { name: app.displayName, error: err instanceof Error ? err.message : String(err) })
       );
@@ -410,7 +740,7 @@ export const App: React.FC = () => {
 
   const handleUpdate = async (app: GloriaAppEntry) => {
     if (!isDesktop) return;
-    setSelectedAppId(app.id);
+    if (downloadingMap[app.id] || pendingInstallMap[app.id]) return;
     await installLatestRelease(app);
   };
 
@@ -418,8 +748,6 @@ export const App: React.FC = () => {
     app: GloriaAppEntry,
     isInstalled: boolean
   ) => {
-    setSelectedAppId(app.id);
-
     if (isDesktop) {
       if (isInstalled) {
         try {
@@ -429,11 +757,13 @@ export const App: React.FC = () => {
           showToast(
             t("toast.launchFailed", { name: app.displayName, error: err instanceof Error ? err.message : String(err) })
           );
+          setSelectedAppId(app.id);
           setDrawerApp(app);
         }
         return;
       }
 
+      if (downloadingMap[app.id] || pendingInstallMap[app.id]) return;
       await installLatestRelease(app);
       return;
     }
@@ -549,6 +879,24 @@ export const App: React.FC = () => {
         onOpenSettings={() => setSettingsOpen(true)}
         totalAppsCount={apps.length}
         installedCount={Object.keys(installedMap).length}
+        notifications={notifications}
+        downloadingMap={downloadingMap}
+        pendingInstallMap={pendingInstallMap}
+        onUpdateFromNotification={(appId) => {
+          const target = apps.find((a) => a.id === appId);
+          if (target) void handleUpdate(target);
+        }}
+        onInspectFromNotification={(appId) => {
+          const target = apps.find((a) => a.id === appId);
+          if (target) {
+            setSelectedAppId(target.id);
+            setDrawerApp(target);
+          }
+        }}
+        onMarkAllNotificationsRead={() =>
+          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+        }
+        onClearNotifications={() => setNotifications([])}
       />
       <UpdateBanner onError={showToast} />
 
@@ -584,6 +932,7 @@ export const App: React.FC = () => {
               installedMap={installedMap}
               activeAppId={selectedAppId}
               downloadingMap={downloadingMap}
+              pendingInstallMap={pendingInstallMap}
               isSyncing={isSyncing}
               isCatalogEmpty={apps.length === 0}
               onSelectApp={(app) => {
@@ -605,6 +954,7 @@ export const App: React.FC = () => {
               installedMap={installedMap}
               activeAppId={selectedAppId}
               downloadingMap={downloadingMap}
+              pendingInstallMap={pendingInstallMap}
               isSyncing={isSyncing}
               isCatalogEmpty={apps.length === 0}
               sortBy={sortBy}
@@ -650,6 +1000,7 @@ export const App: React.FC = () => {
         app={drawerAppView}
         installedRecord={drawerApp ? installedMap[drawerApp.id] : undefined}
         downloadProgress={drawerApp ? downloadingMap[drawerApp.id] : undefined}
+        pendingInstall={drawerApp ? pendingInstallMap[drawerApp.id] : undefined}
         githubToken={githubToken}
         onClose={() => {
           setDrawerApp(null);
@@ -682,8 +1033,25 @@ export const App: React.FC = () => {
         onRescan={handleRescan}
         runInTray={runInTray}
         onRunInTrayChange={handleRunInTrayChange}
+        removeInstallers={removeInstallers}
+        onRemoveInstallersChange={handleRemoveInstallersChange}
+        onReplayTour={() => {
+          setActiveMode("launcher");
+          setTourOpen(true);
+        }}
         onClose={() => setSettingsOpen(false)}
       />
+
+      {/* Centered Type-to-Search Keystroke HUD */}
+      <TypeSearchOverlay
+        query={searchQuery}
+        visible={typeHudVisible}
+        matchCount={installedApps.length + availableApps.length}
+        pulseKey={typeHudPulse}
+      />
+
+      {/* First-time Welcome Tour */}
+      <WelcomeTour isOpen={tourOpen} onComplete={handleCompleteTour} />
 
       {/* Notification Toast */}
       {toastMessage && (

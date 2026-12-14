@@ -436,6 +436,33 @@ async function addReleasesNewerThanSnapshot(
     if (changed.length === 0) return snapApps;
 
     const byId = new Map(snapApps.map((app) => [app.id.toLowerCase(), app]));
+
+    // On Desktop, use the native release scraper for ONLY the changed subset
+    // (typically 0–3 repos) so we don't burn anonymous REST quota.
+    if (isTauriDesktop() && !githubToken) {
+      const nativeReleases = await filterReposWithReleasesDesktop(
+        GITHUB_OWNER,
+        changed.map((r) => r.name)
+      );
+      if (nativeReleases !== null) {
+        const relByRepo = new Map(
+          nativeReleases.map((rel) => [rel.repo.toLowerCase(), rel])
+        );
+        for (const repo of changed) {
+          const rel = relByRepo.get(repo.name.toLowerCase());
+          if (!rel) continue;
+          const releaseData: ReleaseInfoData = {
+            version: rel.tag.replace(/^v/i, ""),
+            publishedAt: rel.publishedAt || undefined,
+            assets: rel.assets,
+          };
+          cacheReleaseData(repo.name, releaseData);
+          byId.set(repo.name.toLowerCase(), buildAppEntry(repo, releaseData));
+        }
+        return [...byId.values()];
+      }
+    }
+
     for (const repo of changed) {
       const rel = await fetchLatestReleaseRecord(repo.name, githubToken);
       if (rel.status === 403 || rel.status === 429) break;
@@ -569,8 +596,9 @@ export async function syncCatalogWithGitHub(
     }
   }
 
-  // 2. Web without a token: the CI-built snapshot needs no API quota at all.
-  if (!token && !isTauriDesktop()) {
+  // 2. Fast snapshot-first + delta freshness check for both Web and Desktop.
+  // Costs 1 static fetch + at most 1 repo-list check, instead of scraping 30+ repos.
+  if (!token) {
     const snap = await fetchCatalogSnapshot();
     if (snap) {
       const apps = await addReleasesNewerThanSnapshot(snap.apps, snap.generatedAt);
@@ -578,7 +606,7 @@ export async function syncCatalogWithGitHub(
     }
   }
 
-  // 3. Live sources (native desktop detection, or the REST API).
+  // 3. Fallback to live sources (native desktop scraping, or the REST API).
   try {
     const liveApps = await fetchAppsFromLiveSources(token);
     if (liveApps.length > 0) {
@@ -588,7 +616,7 @@ export async function syncCatalogWithGitHub(
     // Fall through to snapshot / cache
   }
 
-  // 4. Desktop (or token) fallback to the hosted snapshot.
+  // 4. Token fallback to the hosted snapshot.
   const snap = await fetchCatalogSnapshot();
   if (snap) {
     const apps = await addReleasesNewerThanSnapshot(snap.apps, snap.generatedAt, token);

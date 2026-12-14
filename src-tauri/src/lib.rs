@@ -26,10 +26,33 @@ mod win_shell {
     const SHCNE_UPDATEDIR: i32 = 0x0000_1000;
     const SHCNF_PATHW: u32 = 0x0005;
     const SW_SHOWNORMAL: i32 = 1;
+    const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+
+    #[repr(C)]
+    struct ShellExecuteInfoW {
+        cb_size: u32,
+        f_mask: u32,
+        hwnd: isize,
+        lp_verb: *const u16,
+        lp_file: *const u16,
+        lp_parameters: *const u16,
+        lp_directory: *const u16,
+        n_show: i32,
+        h_inst_app: isize,
+        lp_id_list: *mut std::ffi::c_void,
+        lp_class: *const u16,
+        hkey_class: isize,
+        dw_hot_key: u32,
+        h_icon_or_monitor: isize,
+        h_process: isize,
+    }
 
     #[link(name = "kernel32")]
     extern "system" {
         fn SetFileAttributesW(lpFileName: *const u16, dwFileAttributes: u32) -> i32;
+        fn WaitForSingleObject(hHandle: isize, dwMilliseconds: u32) -> u32;
+        fn CloseHandle(hObject: isize) -> i32;
     }
 
     #[link(name = "shell32")]
@@ -42,6 +65,7 @@ mod win_shell {
             lpDirectory: *const u16,
             nShowCmd: i32,
         ) -> isize;
+        fn ShellExecuteExW(pExecInfo: *mut ShellExecuteInfoW) -> i32;
         fn SHChangeNotify(
             wEventId: i32,
             uFlags: u32,
@@ -134,6 +158,58 @@ mod win_shell {
             Ok(())
         }
     }
+
+    /// Launches an executable/installer via ShellExecuteExW (preserving UAC
+    /// elevation) and returns its process handle so callers can wait for exit.
+    pub fn shell_open_for_wait(path: &Path) -> Result<Option<isize>, String> {
+        let op = to_wide(OsStr::new("open"));
+        let file = to_wide(path.as_os_str());
+        let dir = path
+            .parent()
+            .map(|p| to_wide(p.as_os_str()))
+            .unwrap_or_else(|| to_wide(OsStr::new(".")));
+
+        let mut info = ShellExecuteInfoW {
+            cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+            f_mask: SEE_MASK_NOCLOSEPROCESS,
+            hwnd: 0,
+            lp_verb: op.as_ptr(),
+            lp_file: file.as_ptr(),
+            lp_parameters: std::ptr::null(),
+            lp_directory: dir.as_ptr(),
+            n_show: SW_SHOWNORMAL,
+            h_inst_app: 0,
+            lp_id_list: std::ptr::null_mut(),
+            lp_class: std::ptr::null(),
+            hkey_class: 0,
+            dw_hot_key: 0,
+            h_icon_or_monitor: 0,
+            h_process: 0,
+        };
+
+        let ok = unsafe { ShellExecuteExW(&mut info) };
+        if ok == 0 {
+            Err(format!(
+                "Failed to launch installer (ShellExecuteExW code {})",
+                info.h_inst_app
+            ))
+        } else if info.h_process != 0 {
+            Ok(Some(info.h_process))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Blocks until the process handle exits, then closes the handle.
+    pub fn wait_and_close_process(handle: isize) {
+        if handle == 0 {
+            return;
+        }
+        unsafe {
+            WaitForSingleObject(handle, INFINITE);
+            CloseHandle(handle);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,6 +247,12 @@ pub struct DownloadProgressPayload {
     pub total_bytes: u64,
     pub percent: f64,
     pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallerFinishedPayload {
+    pub app_id: String,
 }
 
 fn launcher_root_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1000,6 +1082,61 @@ async fn install_launcher_update(
     Ok(())
 }
 
+fn launch_installer_and_track(
+    app: &AppHandle,
+    app_id: &str,
+    installer_path: &Path,
+    cleanup_paths: Vec<PathBuf>,
+    remove_installer: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let handle = win_shell::shell_open_for_wait(installer_path)?;
+        let app_handle = app.clone();
+        let app_id_owned = app_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            if let Some(h) = handle {
+                win_shell::wait_and_close_process(h);
+            } else {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            let _ = app_handle.emit(
+                "installer-finished",
+                InstallerFinishedPayload {
+                    app_id: app_id_owned,
+                },
+            );
+            if remove_installer && handle.is_some() {
+                // Retry briefly in case antivirus or a child stub still holds a lock.
+                for path in cleanup_paths {
+                    for attempt in 0..8 {
+                        if !path.exists() {
+                            break;
+                        }
+                        let res = if path.is_dir() {
+                            fs::remove_dir_all(&path)
+                        } else {
+                            fs::remove_file(&path)
+                        };
+                        if res.is_ok() {
+                            break;
+                        }
+                        if attempt < 7 {
+                            std::thread::sleep(std::time::Duration::from_millis(500));
+                        }
+                    }
+                }
+            }
+        });
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, app_id, cleanup_paths, remove_installer);
+        launch_path_with_shell(installer_path)
+    }
+}
+
 #[tauri::command]
 async fn install_app_release(
     app: AppHandle,
@@ -1007,7 +1144,9 @@ async fn install_app_release(
     version: String,
     download_url: String,
     file_name: String,
+    remove_installer: Option<bool>,
 ) -> Result<Option<InstalledAppRecord>, String> {
+    let should_cleanup = remove_installer.unwrap_or(true);
     let downloads_dir = downloads_root_dir(&app)?;
     let safe_file_name = Path::new(&file_name)
         .file_name()
@@ -1025,14 +1164,37 @@ async fn install_app_release(
         fs::create_dir_all(&extract_dir)
             .map_err(|e| format!("Failed to create extract dir: {e}"))?;
         if let Some(found_installer) = extract_zip_and_find_installer(&target_file, &extract_dir)? {
-            launch_path_with_shell(&found_installer)?;
+            if is_installer_file(&found_installer) {
+                launch_installer_and_track(
+                    &app,
+                    &app_id,
+                    &found_installer,
+                    vec![target_file.clone(), extract_dir.clone()],
+                    should_cleanup,
+                )?;
+            } else {
+                launch_path_with_shell(&found_installer)?;
+                if should_cleanup && target_file.is_file() {
+                    let _ = fs::remove_file(&target_file);
+                }
+            }
             (found_installer, extract_dir)
         } else {
             let _ = Command::new("explorer").arg(&extract_dir).spawn();
             (target_file.clone(), extract_dir)
         }
     } else if lower_name.ends_with(".exe") || lower_name.ends_with(".msi") {
-        launch_path_with_shell(&target_file)?;
+        if is_installer_file(&target_file) {
+            launch_installer_and_track(
+                &app,
+                &app_id,
+                &target_file,
+                vec![target_file.clone()],
+                should_cleanup,
+            )?;
+        } else {
+            launch_path_with_shell(&target_file)?;
+        }
         (target_file.clone(), downloads_dir.clone())
     } else {
         #[cfg(target_os = "windows")]
@@ -1329,6 +1491,7 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .manage(TrayState::default())
         .on_window_event(|window, event| {

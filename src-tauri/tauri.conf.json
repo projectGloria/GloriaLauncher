@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' https: asset: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' https: asset: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://projectgloria.github.io ipc: http://ipc.localhost"
     }
   },
   "bundle": {

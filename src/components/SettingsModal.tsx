@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { X, KeyRound, RotateCcw, Check, Globe, PanelBottomClose } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { X, KeyRound, RotateCcw, Check, Globe, PanelBottomClose, Trash2, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isTauriDesktop } from "../services/platformService";
 import {
@@ -17,6 +17,9 @@ interface SettingsModalProps {
   onRescan: () => void;
   runInTray: boolean;
   onRunInTrayChange: (enabled: boolean) => void;
+  removeInstallers: boolean;
+  onRemoveInstallersChange: (enabled: boolean) => void;
+  onReplayTour: () => void;
   onClose: () => void;
 }
 
@@ -27,6 +30,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRescan,
   runInTray,
   onRunInTrayChange,
+  removeInstallers,
+  onRemoveInstallersChange,
+  onReplayTour,
   onClose,
 }) => {
   const { t } = useTranslation();
@@ -35,6 +41,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [selectedLanguage, setSelectedLanguage] =
     useState<LanguagePreference>(getLanguagePreference);
   const isDesktop = isTauriDesktop();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -52,7 +67,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-4">
-      <div className="w-full max-w-lg bg-[#0e0e12] border border-[#282832] shadow-2xl overflow-hidden">
+      <div
+        className="fixed inset-0"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("settings.title")}
+        className="relative z-10 w-full max-w-lg bg-[#0e0e12] border border-[#282832] shadow-2xl overflow-hidden"
+      >
         <div className="px-5 py-4 border-b border-[#1f1f26] flex items-center justify-between">
           <div className="font-mono-code text-xs font-bold tracking-[0.18em] text-[#f4f4f6] uppercase">
             {t("settings.title")}
@@ -120,6 +145,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
+          {/* Remove installers after they are done (desktop only) */}
+          {isDesktop && (
+            <div>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={removeInstallers}
+                  onChange={(e) => onRemoveInstallersChange(e.target.checked)}
+                  className="mt-0.5 w-3.5 h-3.5 accent-[#00f0ff] cursor-pointer"
+                />
+                <span>
+                  <span className="flex items-center gap-1.5 font-mono-code text-[10.5px] font-semibold tracking-[0.14em] text-[#d4d4dc] uppercase">
+                    <Trash2 size={12} className="text-[#00f0ff]" />
+                    <span>{t("settings.removeInstallers")}</span>
+                  </span>
+                  <span className="block mt-1.5 text-[11px] text-[#7c7c88] leading-relaxed">
+                    {t("settings.removeInstallersDesc")}
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+
           {/* GitHub Token */}
           <div>
             <label className="flex items-center gap-1.5 font-mono-code text-[10.5px] font-semibold tracking-[0.14em] text-[#d4d4dc] uppercase mb-2">
@@ -138,19 +186,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </p>
           </div>
 
-          <div className="pt-3 border-t border-[#1f1f26] flex items-center justify-between">
-            {isDesktop ? (
-            <button
-              type="button"
-              onClick={onRescan}
-              className="h-8 px-3 bg-[#15151a] hover:bg-[#22222b] border border-[#2b2b36] text-[#a1a1aa] hover:text-white font-mono-code text-[10px] tracking-[0.14em] uppercase flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw size={12} />
-              <span>{t("settings.rescanWorkspace")}</span>
-            </button>
-            ) : (
-              <span />
-            )}
+          <div className="pt-3 border-t border-[#1f1f26] flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              {isDesktop && (
+                <button
+                  type="button"
+                  onClick={onRescan}
+                  className="h-8 px-3 bg-[#15151a] hover:bg-[#22222b] border border-[#2b2b36] text-[#a1a1aa] hover:text-white font-mono-code text-[10px] tracking-[0.14em] uppercase flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw size={12} />
+                  <span>{t("settings.rescanWorkspace")}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onReplayTour();
+                }}
+                className="h-8 px-3 bg-[#15151a] hover:bg-[#22222b] border border-[#2b2b36] text-[#a1a1aa] hover:text-white font-mono-code text-[10px] tracking-[0.14em] uppercase flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles size={12} className="text-[#00f0ff]" />
+                <span>{t("settings.replayTour")}</span>
+              </button>
+            </div>
 
             <button
               type="submit"

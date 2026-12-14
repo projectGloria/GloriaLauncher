@@ -72,6 +72,8 @@
     "noMatch": "Ninguna app de Gloria coincide con tus filtros.",
     "catalogUnavailable": "No se pudo cargar el catálogo. Revisa tu conexión y actualiza.",
     "update": "Actualizar",
+    "updating": "Actualizando…",
+    "installing": "Instalando…",
     "updateTooltip": "Instalada v{{current}} → última v{{latest}}"
   },
   "grid": {
@@ -116,6 +118,7 @@
     "downloadZip": "Descargar ZIP",
     "readmePreview": "Vista previa de README.md",
     "loadingReadme": "Cargando el README desde GitHub…",
+    "loadingApp": "Preparando README y detalles de la versión…",
     "noReadme": "No se encontró README.md en la rama principal.",
     "updateTo": "Actualizar a v{{version}}",
     "versionAlreadyInstalled": "Esta versión ya está instalada",
@@ -182,7 +185,10 @@
     "save": "Guardar ajustes",
     "saved": "Guardado",
     "runInTray": "Ejecutar en la bandeja",
-    "runInTrayDesc": "Al cerrar la ventana, GloriaLauncher sigue ejecutándose en la bandeja del sistema. Ciérralo desde el menú de su icono."
+    "runInTrayDesc": "Al cerrar la ventana, GloriaLauncher sigue ejecutándose en la bandeja del sistema. Ciérralo desde el menú de su icono.",
+    "removeInstallers": "Eliminar instaladores al finalizar",
+    "removeInstallersDesc": "Borra automáticamente los archivos de instalación descargados cuando termina el instalador.",
+    "replayTour": "Tour de bienvenida"
   },
   "footer": {
     "syncing": "Sincronizando con GitHub…",
@@ -221,5 +227,52 @@
   "tray": {
     "show": "Abrir GloriaLauncher",
     "quit": "Salir"
+  },
+  "typeSearch": {
+    "label": "Búsqueda rápida",
+    "matches_one": "{{count}} coincidencia",
+    "matches_many": "{{count}} coincidencias",
+    "matches_other": "{{count}} coincidencias",
+    "noMatches": "Sin coincidencias",
+    "cleared": "Borrado",
+    "escHint": "ESC para borrar · Retroceso para editar"
+  },
+  "notifications": {
+    "title": "Notificaciones",
+    "empty": "Todas las apps están actualizadas.",
+    "markAllRead": "Marcar todo como leído",
+    "clearAll": "Borrar todo",
+    "updateAvailableTitle": "Actualización disponible · {{name}}",
+    "updateAvailableBody": "v{{latest}} está lista para instalar (tienes v{{current}}).",
+    "multipleUpdatesTitle": "{{count}} apps de Gloria tienen actualizaciones",
+    "multipleUpdatesBody": "Listas para actualizar: {{names}}"
+  },
+  "tour": {
+    "next": "Siguiente",
+    "back": "Atrás",
+    "skip": "Omitir",
+    "finish": "Empezar",
+    "steps": {
+      "welcome": {
+        "title": "Bienvenido a GloriaLauncher",
+        "body": "Tu centro para instalar, abrir y mantener actualizadas todas las apps de @projectGloria. Aquí tienes un breve recorrido."
+      },
+      "search": {
+        "title": "Escribe en cualquier parte para buscar",
+        "body": "Solo empieza a escribir en tu teclado sin hacer clic en el buscador. Cada tecla aparece animada en el centro y filtra tus apps al instante."
+      },
+      "language": {
+        "title": "Selector de idioma",
+        "body": "Cambia la interfaz entre English, Español, Français y Türkçe al momento, o deja que siga el idioma de tu sistema."
+      },
+      "settings": {
+        "title": "Opciones y preferencias",
+        "body": "Configura la bandeja del sistema, la limpieza automática de instaladores, un token de GitHub opcional o vuelve a ver este recorrido."
+      },
+      "explore": {
+        "title": "Vistas, detalles y actualizaciones",
+        "body": "Alterna entre cuadrícula y tabla, haz clic en cualquier app para ver su README y versiones, y recibe avisos cuando haya actualizaciones."
+      }
+    }
   }
 }

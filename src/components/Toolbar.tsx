@@ -102,7 +102,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         )}
 
         {/* Search Input */}
-        <div className="relative flex items-center">
+        <div data-tour="search-bar" className="relative flex items-center">
           <Search
             size={12}
             className="absolute left-2.5 text-[#6b6b76] pointer-events-none"
@@ -127,7 +127,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         {/* Grid / Table View Switcher (Matches Screenshot 1 & 2 top-right) */}
-        <div className="flex items-center border border-[#26262e] bg-[#121215]">
+        <div data-tour="view-switcher" className="flex items-center border border-[#26262e] bg-[#121215]">
           <button
             type="button"
             onClick={() => onChangeViewMode("grid")}

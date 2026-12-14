@@ -67,6 +67,30 @@
   }
 }
 
+/* Type-to-search centered keystroke animations */
+@keyframes gloria-key-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.76);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes gloria-caret-blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
 /* GitHub-style dark README rendering */
 .gloria-readme {
   color: #d4d4dc;
@@ -122,9 +146,13 @@
   margin-bottom: 0.9em;
 }
 
-.gloria-readme p[align="center"],
-.gloria-readme div[align="center"] {
+.gloria-readme [align="center"],
+.gloria-readme center {
   text-align: center;
+}
+
+.gloria-readme [align="right"] {
+  text-align: right;
 }
 
 .gloria-readme a {
@@ -207,19 +235,23 @@
 }
 
 .gloria-readme img {
+  display: inline-block;
+  vertical-align: middle;
   max-width: 100%;
   height: auto;
   border-radius: 4px;
 }
 
-.gloria-readme p img,
-.gloria-readme a img {
+.gloria-readme picture {
   display: inline-block;
-  vertical-align: middle;
+  max-width: 100%;
 }
 
-.gloria-readme p[align="center"] img,
-.gloria-readme div[align="center"] img {
+.gloria-readme [align="center"] img,
+.gloria-readme [align="center"] picture,
+.gloria-readme center img,
+.gloria-readme center picture {
+  display: inline-block;
   margin: 0.2rem 0.15rem;
 }
 

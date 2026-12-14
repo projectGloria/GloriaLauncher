@@ -90,3 +90,21 @@ export interface DownloadProgressPayload {
   percent: number;
   status: string;
 }
+
+export interface PendingInstallState {
+  mode: "update" | "install";
+  targetVersion: string;
+  startedAt: number;
+}
+
+export interface AppUpdateNotification {
+  id: string;
+  appId: string;
+  appName: string;
+  iconKey: string;
+  accentColor: string;
+  currentVersion: string;
+  latestVersion: string;
+  detectedAt: number;
+  read: boolean;
+}

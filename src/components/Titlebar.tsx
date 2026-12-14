@@ -18,6 +18,12 @@ import {
   openExternalUrl,
 } from "../services/platformService";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { NotificationCenter } from "./NotificationCenter";
+import type {
+  AppUpdateNotification,
+  DownloadProgressPayload,
+  PendingInstallState,
+} from "../types/app";
 
 export type ActivePageMode = "launcher" | "showcase";
 
@@ -27,6 +33,13 @@ interface TitlebarProps {
   onOpenSettings: () => void;
   totalAppsCount: number;
   installedCount: number;
+  notifications: AppUpdateNotification[];
+  downloadingMap: Record<string, DownloadProgressPayload>;
+  pendingInstallMap: Record<string, PendingInstallState>;
+  onUpdateFromNotification: (appId: string) => void;
+  onInspectFromNotification: (appId: string) => void;
+  onMarkAllNotificationsRead: () => void;
+  onClearNotifications: () => void;
 }
 
 export const Titlebar: React.FC<TitlebarProps> = ({
@@ -35,6 +48,13 @@ export const Titlebar: React.FC<TitlebarProps> = ({
   onOpenSettings,
   totalAppsCount,
   installedCount,
+  notifications,
+  downloadingMap,
+  pendingInstallMap,
+  onUpdateFromNotification,
+  onInspectFromNotification,
+  onMarkAllNotificationsRead,
+  onClearNotifications,
 }) => {
   const { t } = useTranslation();
   const isDesktop = isTauriDesktop();
@@ -118,7 +138,9 @@ export const Titlebar: React.FC<TitlebarProps> = ({
           </button>
         )}
 
-        <LanguageSwitcher />
+        <div data-tour="language-switcher" className="h-full">
+          <LanguageSwitcher />
+        </div>
 
         <button
           type="button"
@@ -130,9 +152,23 @@ export const Titlebar: React.FC<TitlebarProps> = ({
           <ExternalLink size={10} />
         </button>
 
+        {/* Notifications (Desktop mode) */}
+        {isDesktop && (
+          <NotificationCenter
+            notifications={notifications}
+            downloadingMap={downloadingMap}
+            pendingInstallMap={pendingInstallMap}
+            onUpdateApp={onUpdateFromNotification}
+            onInspectApp={onInspectFromNotification}
+            onMarkAllRead={onMarkAllNotificationsRead}
+            onClearAll={onClearNotifications}
+          />
+        )}
+
         {/* Settings Icon */}
         <button
           type="button"
+          data-tour="settings-button"
           onClick={onOpenSettings}
           className="w-10 h-full flex items-center justify-center border-l border-[#1f1f24] text-[#8a8a96] hover:text-white hover:bg-[#141418] transition-colors cursor-pointer"
           title={t("titlebar.settingsTooltip")}

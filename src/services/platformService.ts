@@ -115,9 +115,35 @@ export async function installDesktopAppRelease(params: {
   version: string;
   downloadUrl: string;
   fileName: string;
+  removeInstaller?: boolean;
 }): Promise<InstalledAppRecord | null> {
   const { invoke } = await import("@tauri-apps/api/core");
   return await invoke<InstalledAppRecord | null>("install_app_release", params);
+}
+
+/** Desktop only: sends a native Windows toast notification via tauri-plugin-notification. */
+export async function sendNativeNotification(
+  title: string,
+  body: string
+): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    const {
+      isPermissionGranted,
+      requestPermission,
+      sendNotification,
+    } = await import("@tauri-apps/plugin-notification");
+    let granted = await isPermissionGranted();
+    if (!granted) {
+      const permission = await requestPermission();
+      granted = permission === "granted";
+    }
+    if (granted) {
+      sendNotification({ title, body });
+    }
+  } catch (err) {
+    console.warn("Failed to send native notification:", err);
+  }
 }
 
 export async function bindCustomExecutable(

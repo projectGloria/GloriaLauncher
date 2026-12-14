@@ -31,6 +31,7 @@ const SANITIZE_SCHEMA = {
     "abbr",
     "figure",
     "figcaption",
+    "center",
   ],
   attributes: {
     ...defaultSchema.attributes,

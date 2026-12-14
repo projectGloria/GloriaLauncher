@@ -18,6 +18,7 @@ import type {
   InstalledAppRecord,
   ReleaseAssetInfo,
   DownloadProgressPayload,
+  PendingInstallState,
 } from "../types/app";
 import { AppBadgeIcon } from "./AppBadgeIcon";
 import { ReadmeViewer } from "./ReadmeViewer";
@@ -47,6 +48,7 @@ interface AppDetailDrawerProps {
   app: GloriaAppEntry | null;
   installedRecord?: InstalledAppRecord;
   downloadProgress?: DownloadProgressPayload;
+  pendingInstall?: PendingInstallState;
   githubToken?: string;
   onClose: () => void;
   onPrimaryAction: (app: GloriaAppEntry, isInstalled: boolean) => void;
@@ -65,6 +67,7 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
   app,
   installedRecord,
   downloadProgress,
+  pendingInstall,
   githubToken,
   onClose,
   onPrimaryAction,
@@ -82,10 +85,12 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
     assets: ReleaseAssetInfo[];
   } | null>(null);
   const [loadingReleases, setLoadingReleases] = useState(false);
+  const [minSplashDone, setMinSplashDone] = useState(false);
 
   const { t } = useTranslation();
   const isDesktop = isTauriDesktop();
   const isInstalled = Boolean(installedRecord);
+  const isBusy = Boolean(downloadProgress || pendingInstall);
 
   useEffect(() => {
     if (!app) return;
@@ -101,8 +106,13 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
     let cancelled = false;
     setLoadingReadme(true);
     setLoadingReleases(true);
+    setMinSplashDone(false);
     setReadme(null);
     setReleaseData(null);
+
+    const minTimer = window.setTimeout(() => {
+      if (!cancelled) setMinSplashDone(true);
+    }, 380);
 
     fetchRepoReadme(app.id).then((res) => {
       if (!cancelled) {
@@ -130,10 +140,13 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(minTimer);
     };
   }, [app, githubToken]);
 
   if (!app) return null;
+
+  const isDrawerLoading = loadingReadme || loadingReleases || !minSplashDone;
 
   const updateVersion = isDesktop ? getAvailableUpdate(app, installedRecord) : null;
   const releaseVersion = releaseData?.version || app.version;
@@ -214,13 +227,77 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={app.displayName}
-        className="relative z-10 w-full max-w-5xl max-h-[90vh] bg-[#0d0d10] border border-[#262630] flex flex-col overflow-hidden shadow-2xl"
+        className="relative z-10 w-full max-w-5xl max-h-[90vh] min-h-[460px] bg-[#0d0d10] border border-[#262630] flex flex-col overflow-hidden shadow-2xl"
       >
         {/* Top Accent Strip */}
         <div
           className="h-1 w-full shrink-0"
           style={{ backgroundColor: app.accentColor }}
         />
+
+        {/* Brief App-Icon Loading Screen until README & releases are ready */}
+        <div
+          aria-live="polite"
+          className={`absolute inset-0 top-1 z-20 flex flex-col items-center justify-center gap-6 bg-[#0d0d10] transition-opacity duration-250 ${
+            isDrawerLoading
+              ? "opacity-100"
+              : "opacity-0 pointer-events-none"
+          }`}
+        >
+          <div className="relative w-32 h-32 flex items-center justify-center">
+            <svg className="absolute inset-0 w-full h-full" viewBox="0 0 128 128">
+              <circle cx="64" cy="64" r="58" fill="none" stroke="#1f1f26" strokeWidth="3" />
+            </svg>
+            <svg
+              className="absolute inset-0 w-full h-full animate-[gloria-spin_1.15s_linear_infinite]"
+              viewBox="0 0 128 128"
+            >
+              <circle
+                cx="64"
+                cy="64"
+                r="58"
+                fill="none"
+                stroke={app.accentColor}
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray="96 270"
+              />
+            </svg>
+            <svg
+              className="absolute inset-0 w-full h-full animate-[gloria-spin-rev_2.2s_linear_infinite]"
+              viewBox="0 0 128 128"
+            >
+              <circle
+                cx="64"
+                cy="64"
+                r="50"
+                fill="none"
+                stroke="#f2f1ee"
+                strokeOpacity="0.28"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeDasharray="34 285"
+              />
+            </svg>
+            <AppBadgeIcon
+              repoId={app.id}
+              iconKey={app.iconKey}
+              accentColor={app.accentColor}
+              isInstalled={true}
+              size="lg"
+            />
+          </div>
+
+          <div className="flex flex-col items-center gap-1.5 text-center px-6">
+            <div className="font-display font-extrabold text-lg text-[#f4f4f6] tracking-tight">
+              <span>{app.titlePrefix}</span>
+              <span style={{ color: app.accentColor }}>{app.titleAccent}</span>
+            </div>
+            <div className="font-mono-code text-[10px] tracking-[0.18em] text-[#7c7c88] uppercase">
+              {t("drawer.loadingApp")}
+            </div>
+          </div>
+        </div>
 
         {/* Drawer Header */}
         <div className="px-6 py-5 border-b border-[#1f1f25] flex items-start justify-between gap-4">
@@ -267,14 +344,19 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              disabled={Boolean(downloadProgress)}
+              disabled={!isInstalled && isBusy}
               onClick={() => onPrimaryAction(app, isInstalled)}
-              className="h-9 px-5 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[11px] font-bold tracking-[0.16em] uppercase flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+              className="h-9 px-5 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[11px] font-bold tracking-[0.16em] uppercase flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {downloadProgress ? (
+              {!isInstalled && downloadProgress ? (
                 <>
                   <Loader2 size={13} className="animate-spin" />
                   <span>{t("drawer.installing", { percent: Math.round(downloadProgress.percent) })}</span>
+                </>
+              ) : !isInstalled && pendingInstall ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  <span>{t("app.installing")}</span>
                 </>
               ) : isInstalled ? (
                 <>
@@ -289,15 +371,22 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
               )}
             </button>
 
-            {updateVersion && !downloadProgress && (
+            {updateVersion && (
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => onUpdate(app)}
                 title={t("app.updateTooltip", { current: installedRecord?.version, latest: updateVersion })}
-                className="h-9 px-4 bg-[#1d1a0e] hover:bg-[#2a2512] border border-[#4a3f17] text-[#f5c542] font-mono-code text-[11px] font-bold tracking-[0.16em] uppercase flex items-center gap-2 transition-colors cursor-pointer"
+                className="h-9 px-4 bg-[#1d1a0e] hover:bg-[#2a2512] border border-[#4a3f17] text-[#f5c542] font-mono-code text-[11px] font-bold tracking-[0.16em] uppercase flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <ArrowUpCircle size={13} />
-                <span>{t("drawer.updateTo", { version: updateVersion })}</span>
+                {isBusy ? <Loader2 size={13} className="animate-spin" /> : <ArrowUpCircle size={13} />}
+                <span>
+                  {downloadProgress
+                    ? t("drawer.installing", { percent: Math.round(downloadProgress.percent) })
+                    : pendingInstall
+                    ? t("app.updating")
+                    : t("drawer.updateTo", { version: updateVersion })}
+                </span>
               </button>
             )}
 
@@ -480,7 +569,7 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
                     ) : isDesktop && isInstallableAsset ? (
                       <button
                         type="button"
-                        disabled={Boolean(downloadProgress)}
+                        disabled={isBusy}
                         onClick={() =>
                           onInstallSpecificAsset(
                             app,
@@ -488,10 +577,18 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
                             releaseData.version || app.version
                           )
                         }
-                        className="px-3 py-1.5 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10px] font-bold tracking-[0.14em] uppercase flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+                        className="px-3 py-1.5 bg-[#f2f1ee] hover:bg-white text-[#0b0b0c] font-mono-code text-[10px] font-bold tracking-[0.14em] uppercase flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       >
-                        <Download size={11} />
-                        <span>{t("app.install")}</span>
+                        {isBusy ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+                        <span>
+                          {downloadProgress
+                            ? `${Math.round(downloadProgress.percent)}%`
+                            : pendingInstall
+                            ? isInstalled
+                              ? t("app.updating")
+                              : t("app.installing")
+                            : t("app.install")}
+                        </span>
                       </button>
                     ) : (
                       <button

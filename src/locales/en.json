@@ -72,6 +72,8 @@
     "noMatch": "No Gloria apps match your filter criteria.",
     "catalogUnavailable": "Couldn't load the app catalog. Check your connection and refresh.",
     "update": "Update",
+    "updating": "Updating…",
+    "installing": "Installing…",
     "updateTooltip": "Installed v{{current}} → latest v{{latest}}"
   },
   "grid": {
@@ -116,6 +118,7 @@
     "downloadZip": "Download ZIP",
     "readmePreview": "README.md preview",
     "loadingReadme": "Loading repository README from GitHub…",
+    "loadingApp": "Preparing README & release details…",
     "noReadme": "No README.md found on the default branch.",
     "updateTo": "Update to v{{version}}",
     "versionAlreadyInstalled": "This version already installed",
@@ -182,7 +185,10 @@
     "save": "Save Settings",
     "saved": "Saved",
     "runInTray": "Run in tray",
-    "runInTrayDesc": "Closing the window keeps GloriaLauncher running in the system tray. Quit it from the tray icon's menu."
+    "runInTrayDesc": "Closing the window keeps GloriaLauncher running in the system tray. Quit it from the tray icon's menu.",
+    "removeInstallers": "Remove installers after they are done",
+    "removeInstallersDesc": "Automatically delete downloaded setup files once the installer finishes.",
+    "replayTour": "Welcome Tour"
   },
   "footer": {
     "syncing": "Syncing with GitHub…",
@@ -220,5 +226,51 @@
   "tray": {
     "show": "Open GloriaLauncher",
     "quit": "Quit"
+  },
+  "typeSearch": {
+    "label": "Quick Search",
+    "matches_one": "{{count}} match",
+    "matches_other": "{{count}} matches",
+    "noMatches": "No matches",
+    "cleared": "Cleared",
+    "escHint": "ESC to clear · Backspace to edit"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "empty": "All apps are up to date.",
+    "markAllRead": "Mark all as read",
+    "clearAll": "Clear all",
+    "updateAvailableTitle": "Update available · {{name}}",
+    "updateAvailableBody": "v{{latest}} is ready to install (you have v{{current}}).",
+    "multipleUpdatesTitle": "{{count}} Gloria apps have updates",
+    "multipleUpdatesBody": "Ready to update: {{names}}"
+  },
+  "tour": {
+    "next": "Next",
+    "back": "Back",
+    "skip": "Skip",
+    "finish": "Get Started",
+    "steps": {
+      "welcome": {
+        "title": "Welcome to GloriaLauncher",
+        "body": "Your central hub for installing, launching, and keeping every @projectGloria app up to date. Here's a quick tour of the highlights."
+      },
+      "search": {
+        "title": "Type Anywhere to Search",
+        "body": "Just start typing on your keyboard at any time—no need to click the search box. Every keystroke pops up in the center of the screen and filters your apps instantly."
+      },
+      "language": {
+        "title": "Language Switcher",
+        "body": "Switch the interface between English, Español, Français, and Türkçe on the fly, or let it follow your system locale automatically."
+      },
+      "settings": {
+        "title": "Options & Preferences",
+        "body": "Configure system tray behavior, automatic installer cleanup after updates, an optional GitHub token, or replay this tour anytime."
+      },
+      "explore": {
+        "title": "Views, Details & Live Updates",
+        "body": "Flip between Grid and Table layouts, click any app to inspect its README and releases, and get notified automatically whenever an installed app receives an update."
+      }
+    }
   }
 }

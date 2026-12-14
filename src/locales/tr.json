@@ -72,6 +72,8 @@
     "noMatch": "Filtrelerinize uyan Gloria uygulaması yok.",
     "catalogUnavailable": "Uygulama kataloğu yüklenemedi. Bağlantınızı kontrol edip yenileyin.",
     "update": "Güncelle",
+    "updating": "Güncelleniyor…",
+    "installing": "Kuruluyor…",
     "updateTooltip": "Yüklü v{{current}} → en son v{{latest}}"
   },
   "grid": {
@@ -116,6 +118,7 @@
     "downloadZip": "ZIP indir",
     "readmePreview": "README.md önizlemesi",
     "loadingReadme": "README GitHub'dan yükleniyor…",
+    "loadingApp": "README ve sürüm ayrıntıları hazırlanıyor…",
     "noReadme": "Varsayılan dalda README.md bulunamadı.",
     "updateTo": "v{{version}} sürümüne güncelle",
     "versionAlreadyInstalled": "Bu sürüm zaten kurulu",
@@ -182,7 +185,10 @@
     "save": "Ayarları kaydet",
     "saved": "Kaydedildi",
     "runInTray": "Sistem tepsisinde çalıştır",
-    "runInTrayDesc": "Pencereyi kapatınca GloriaLauncher sistem tepsisinde çalışmaya devam eder. Tepsi simgesinin menüsünden çıkabilirsiniz."
+    "runInTrayDesc": "Pencereyi kapatınca GloriaLauncher sistem tepsisinde çalışmaya devam eder. Tepsi simgesinin menüsünden çıkabilirsiniz.",
+    "removeInstallers": "Kurulum dosyalarını bittikten sonra sil",
+    "removeInstallersDesc": "Kurulum tamamlandığında indirilen kurulum dosyalarını otomatik olarak siler.",
+    "replayTour": "Hoş geldin turu"
   },
   "footer": {
     "syncing": "GitHub ile eşitleniyor…",
@@ -220,5 +226,51 @@
   "tray": {
     "show": "GloriaLauncher'ı aç",
     "quit": "Çık"
+  },
+  "typeSearch": {
+    "label": "Hızlı arama",
+    "matches_one": "{{count}} eşleşme",
+    "matches_other": "{{count}} eşleşme",
+    "noMatches": "Eşleşme yok",
+    "cleared": "Temizlendi",
+    "escHint": "Temizlemek için ESC · Düzenlemek için Backspace"
+  },
+  "notifications": {
+    "title": "Bildirimler",
+    "empty": "Tüm uygulamalar güncel.",
+    "markAllRead": "Tümünü okundu say",
+    "clearAll": "Tümünü temizle",
+    "updateAvailableTitle": "Güncelleme var · {{name}}",
+    "updateAvailableBody": "v{{latest}} kuruluma hazır (mevcut: v{{current}}).",
+    "multipleUpdatesTitle": "{{count}} Gloria uygulaması için güncelleme var",
+    "multipleUpdatesBody": "Güncellenebilir: {{names}}"
+  },
+  "tour": {
+    "next": "İleri",
+    "back": "Geri",
+    "skip": "Geç",
+    "finish": "Başla",
+    "steps": {
+      "welcome": {
+        "title": "GloriaLauncher'a hoş geldiniz",
+        "body": "Tüm @projectGloria uygulamalarını kurmak, başlatmak ve güncel tutmak için tek merkez. Öne çıkan özelliklere hızlıca göz atalım."
+      },
+      "search": {
+        "title": "Aramak için dilediğiniz yerde yazın",
+        "body": "Arama kutusuna tıklamadan doğrudan klavyeden yazmaya başlayın. Her tuş basımı ekranın ortasında animasyonla görünür ve uygulamaları anında filtreler."
+      },
+      "language": {
+        "title": "Dil menüsü",
+        "body": "Arayüzü anında English, Español, Français ve Türkçe arasında değiştirin veya sistem dilinizi otomatik olarak izlemesini sağlayın."
+      },
+      "settings": {
+        "title": "Seçenekler ve tercihler",
+        "body": "Sistem tepsisi modunu, kurulum sonrası otomatik dosya temizliğini ve isteğe bağlı GitHub belirtecini buradan yönetebilir ya da bu turu yeniden başlatabilirsiniz."
+      },
+      "explore": {
+        "title": "Görünümler, ayrıntılar ve canlı güncellemeler",
+        "body": "Kart ve tablo görünümleri arasında geçiş yapın, README ve sürümler için herhangi bir uygulamaya tıklayın; güncelleme çıktığında anında bildirim alın."
+      }
+    }
   }
 }
